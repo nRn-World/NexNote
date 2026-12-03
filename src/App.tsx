@@ -5,6 +5,13 @@ import { enUS } from 'date-fns/locale';
 import { Plus, Trash2, Download, File as FileIcon, X, Code, Play, Clock, Copy, Check, ClipboardCopy, Sparkles, Package, Zap, Globe, Trophy, History, MousePointer2, User, TrendingUp, Settings, Edit2, Loader2, FileText, Share2, FolderOpen, Users } from 'lucide-react';
 import { Note, Attachment, Category } from './types';
 import { cn, buildPreviewSrcDoc, compressCoverImage, handleFirestoreError, OperationType, parseNoteCode, parseStoredJson, PREVIEW_SANDBOX } from './lib/utils';
+import {
+  injectPreviewHelper,
+  PREVIEW_MEDIA_CONTROLLER_SCRIPT,
+  PreviewPlaybackState,
+  SILENT_THUMBNAIL_GUARD_SCRIPT,
+} from './lib/previewMedia';
+import { PlaybackControls } from './components/CodePreviewPlayer';
 import html2canvasAssetUrl from 'html2canvas/dist/html2canvas.min.js?url';
 import { auth, db, storage, signInWithGoogle, logout, completeGoogleRedirect, getAuthErrorMessage } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -107,6 +114,8 @@ export default function App() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [activeCodeTab, setActiveCodeTab] = useState<'html' | 'css' | 'js' | 'preview'>('html');
   const [previewDoc, setPreviewDoc] = useState('');
+  const [previewStatus, setPreviewStatus] = useState<PreviewPlaybackState>('stopped');
+  const [previewRunNonce, setPreviewRunNonce] = useState(0);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [newTag, setNewTag] = useState('');
   const [showHistory, setShowHistory] = useState(false);
@@ -189,9 +198,50 @@ export default function App() {
   }, [activeNoteId, activeNote?.code?.html, activeNote?.code?.css, activeNote?.code?.js]);
 
   useEffect(() => {
+    setPreviewStatus('stopped');
+  }, [activeNoteId]);
+
+  const effectivePreviewDoc = React.useMemo(() => {
+    if (!previewDoc) return '';
+    return previewStatus === 'stopped'
+      ? injectPreviewHelper(previewDoc, SILENT_THUMBNAIL_GUARD_SCRIPT)
+      : injectPreviewHelper(previewDoc, PREVIEW_MEDIA_CONTROLLER_SCRIPT);
+  }, [previewDoc, previewStatus]);
+
+  useEffect(() => {
     const iframe = iframeRef.current;
-    if (iframe) iframe.srcdoc = previewDoc || '';
-  }, [previewDoc, activeNoteId]);
+    if (iframe) iframe.srcdoc = effectivePreviewDoc || '';
+  }, [effectivePreviewDoc, activeNoteId]);
+
+  const handlePreviewPlay = () => {
+    if (previewStatus === 'paused') {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'nexnote-preview-control', action: 'play' },
+        '*'
+      );
+      setPreviewStatus('playing');
+      return;
+    }
+    setPreviewRunNonce(n => n + 1);
+    setPreviewStatus('playing');
+  };
+
+  const handlePreviewPause = () => {
+    if (previewStatus !== 'playing') return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'nexnote-preview-control', action: 'pause' },
+      '*'
+    );
+    setPreviewStatus('paused');
+  };
+
+  const handlePreviewStop = () => {
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'nexnote-preview-control', action: 'stop' },
+      '*'
+    );
+    setPreviewStatus('stopped');
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -1597,15 +1647,21 @@ export default function App() {
                         <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
                           <Play size={14} className="text-purple-400" /> Live Preview
                         </span>
+                        <PlaybackControls
+                          status={previewStatus}
+                          onPlay={handlePreviewPlay}
+                          onPause={handlePreviewPause}
+                          onStop={handlePreviewStop}
+                        />
                       </div>
                       <div className="h-[350px] bg-white relative">
                         <iframe
-                          key={activeNoteId || 'preview'}
+                          key={`${activeNoteId || 'preview'}-${previewStatus === 'stopped' ? 'static' : `run-${previewRunNonce}`}`}
                           ref={iframeRef}
                           title="Preview"
-                          srcDoc={previewDoc}
+                          srcDoc={effectivePreviewDoc}
                           onLoad={scheduleAutoCover}
-                          className="w-full h-full border-none"
+                          className={cn('w-full h-full border-none', previewStatus === 'stopped' && 'pointer-events-none')}
                           sandbox={PREVIEW_SANDBOX}
                         />
                       </div>
@@ -1945,13 +2001,16 @@ export default function App() {
                                       title="preview"
                                       sandbox={PREVIEW_SANDBOX}
                                       srcDoc={(() => {
+                                        let rawDoc = '';
                                         if (typeof p.code === 'string') {
                                           const decoded = decodeContent(p.code);
-                                          return (decoded.includes('<html') || decoded.includes('<!DOCTYPE'))
+                                          rawDoc = (decoded.includes('<html') || decoded.includes('<!DOCTYPE'))
                                             ? decoded
                                             : `<!DOCTYPE html><html><body style="margin:0;overflow:hidden;background:transparent;">${decoded}</body></html>`;
+                                        } else {
+                                          rawDoc = `<!DOCTYPE html><html><head><style>${p.code.css || ''}</style></head><body style="margin:0;overflow:hidden;background:transparent;">${p.code.html || ''}<script>${p.code.js || ''}<\/script></body></html>`;
                                         }
-                                        return `<!DOCTYPE html><html><head><style>${p.code.css || ''}</style></head><body style="margin:0;overflow:hidden;background:transparent;">${p.code.html || ''}<script>${p.code.js || ''}<\/script></body></html>`;
+                                        return injectPreviewHelper(rawDoc, SILENT_THUMBNAIL_GUARD_SCRIPT);
                                       })()}
                                       className="w-full h-full border-none bg-transparent"
                                     />

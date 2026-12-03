@@ -8,6 +8,7 @@ import { auth, db } from '../firebase';
 import { Heart, UserPlus, UserCheck, X, ArrowLeft, Camera, Flame, Globe, Star, Check, Pencil, Link2 } from 'lucide-react';
 import { cn, PREVIEW_SANDBOX } from '../lib/utils';
 import { CommunityPost } from './CommunityView';
+import CodePreviewPlayer from './CodePreviewPlayer';
 import { format } from 'date-fns';
 import { enUS } from 'date-fns/locale';
 
@@ -22,10 +23,7 @@ function decodeContent(raw: string): string {
 
 function LivePreview({ content, title }: { content: string; title: string }) {
   const doc = `<!DOCTYPE html><html><head><style>*{box-sizing:border-box;margin:0;padding:0;}html,body{width:100%;height:100%;overflow:hidden;background:#0a0a0f;}</style></head><body>${content}</body></html>`;
-  return (
-    <iframe srcDoc={doc} title={title} className="w-full h-full border-none block"
-      sandbox={PREVIEW_SANDBOX} style={{ display: 'block' }} />
-  );
+  return <CodePreviewPlayer srcDoc={doc} title={title} compact />;
 }
 
 const compressImage = (file: File, maxWidth: number, maxHeight: number): Promise<string> => {

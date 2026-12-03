@@ -17,6 +17,7 @@ import { enUS } from 'date-fns/locale';
 import UserProfilePage from './UserProfilePage';
 import CommunityBackground from './CommunityBackground';
 import { useToast } from '../hooks/useToast';
+import CodePreviewPlayer from './CodePreviewPlayer';
 
 export interface CommunityPost {
   id: string;
@@ -91,9 +92,8 @@ function LivePreview({ content, title }: { content: string; title: string }) {
   </style></head><body>${decoded}</body></html>`;
   return (
     <div className="relative w-full h-full bg-zinc-950 flex items-center justify-center overflow-hidden">
-      <iframe srcDoc={doc} title={title} className="w-full h-full border-none block"
-        sandbox={PREVIEW_SANDBOX} />
-      <div className="absolute top-2 left-2 flex items-center gap-1 px-1.5 py-0.5 bg-black/70 text-green-400 text-[9px] rounded-full font-mono border border-green-500/20 pointer-events-none">
+      <CodePreviewPlayer srcDoc={doc} title={title} compact />
+      <div className="absolute top-2 left-2 flex items-center gap-1 px-1.5 py-0.5 bg-black/70 text-green-400 text-[9px] rounded-full font-mono border border-green-500/20 pointer-events-none z-20">
         <span className="w-1 h-1 rounded-full bg-green-400 animate-pulse" /> LIVE
       </div>
     </div>

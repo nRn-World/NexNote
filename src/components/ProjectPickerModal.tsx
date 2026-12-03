@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Search, FileCode, Globe, Check, Trash2 } from 'lucide-react';
 import { cn, PREVIEW_SANDBOX } from '../lib/utils';
+import { injectPreviewHelper, SILENT_THUMBNAIL_GUARD_SCRIPT } from '../lib/previewMedia';
 import { Note } from '../types';
 
 interface ProjectPickerModalProps {
@@ -42,7 +43,7 @@ function MiniCodePreview({ code, title }: { code: any, title: string }) {
   return (
     <iframe
       title={title}
-      srcDoc={srcContent}
+      srcDoc={injectPreviewHelper(srcContent, SILENT_THUMBNAIL_GUARD_SCRIPT)}
       sandbox={PREVIEW_SANDBOX}
       className="w-full h-full border-none block"
       style={{ pointerEvents: 'none' }}

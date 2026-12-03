@@ -7,6 +7,7 @@ import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } 
 import { CSS } from '@dnd-kit/utilities';
 import { Note, Category } from '../types';
 import { cn, PREVIEW_SANDBOX } from '../lib/utils';
+import { buildSilentThumbnailDoc } from '../lib/previewMedia';
 import CategoryManager from './CategoryManager';
 import ContextMenu, { ContextMenuItem } from './ContextMenu';
 import Skeleton from './Skeleton';
@@ -127,7 +128,7 @@ function SortableNote({
           ) : note.code ? (
             <iframe
               title=""
-              srcDoc={`<!DOCTYPE html><html><head><base target="_self\"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;}${note.code.css || ''}</style></head><body>${note.code.html || ''}<script>${note.code.js || ''}<\/script></body></html>`}
+              srcDoc={buildSilentThumbnailDoc(note.code.html || '', note.code.css || '', note.code.js || '')}
               sandbox={PREVIEW_SANDBOX}
               className="w-full h-full border-none pointer-events-none scale-[0.25] origin-top-left"
               style={{ width: '400%', height: '400%' }}
