@@ -11,6 +11,13 @@ import {
   PreviewPlaybackState,
   SILENT_THUMBNAIL_GUARD_SCRIPT,
 } from './lib/previewMedia';
+import {
+  CODE_FIRESTORE_BYTE_LIMIT,
+  downloadNoteCodeFromStorage,
+  getSaveNoteErrorMessage,
+  uploadNoteCodeToStorage,
+  utf8ByteLength,
+} from './lib/noteStorage';
 import { PlaybackControls } from './components/CodePreviewPlayer';
 import html2canvasAssetUrl from 'html2canvas/dist/html2canvas.min.js?url';
 import { auth, db, storage, signInWithGoogle, logout, completeGoogleRedirect, getAuthErrorMessage } from './firebase';
@@ -170,6 +177,7 @@ export default function App() {
   const saveChainRef = useRef<Record<string, Promise<void>>>({});
   const noteDraftsRef = useRef<Record<string, Note>>({});
   const pendingCategoriesRef = useRef<Record<string, Category>>({});
+  const storageCodeFetchRef = useRef<Record<string, string>>({});
   const notesRef = useRef<Note[]>([]);
   const hasSeenWelcomeRef = useRef(false);
   const { addToast } = useToast();
@@ -280,14 +288,26 @@ export default function App() {
     setIsLoading(true);
     const q = query(collection(db, 'notes'), where('uid', '==', user.uid));
     const unsub = onSnapshot(q, snapshot => {
+      const pendingStorageLoads: { id: string; path?: string; url?: string; versionKey: string }[] = [];
       const loaded: Note[] = snapshot.docs.map(d => {
         const data = d.data();
+        const inlineCode = parseNoteCode(data.code);
+        const storagePath = typeof data.codeStoragePath === 'string' ? data.codeStoragePath : undefined;
+        const storageUrl = typeof data.codeStorageUrl === 'string' ? data.codeStorageUrl : undefined;
+        if (!inlineCode && (storagePath || storageUrl)) {
+          pendingStorageLoads.push({
+            id: d.id,
+            path: storagePath,
+            url: storageUrl,
+            versionKey: `${data.updatedAt || 0}:${storagePath || storageUrl}`,
+          });
+        }
         return {
           id: d.id, uid: data.uid,
           title: typeof data.title === 'string' ? data.title : '',
           content: typeof data.content === 'string' ? data.content : '',
           attachments: parseStoredJson<Attachment[]>(data.attachments, []),
-          code: parseNoteCode(data.code),
+          code: inlineCode,
           coverImage: data.coverImage, isPinned: data.isPinned || false,
           tags: data.tags || [], categoryId: data.categoryId,
           isShared: data.isShared || false, shareId: data.shareId,
@@ -299,7 +319,8 @@ export default function App() {
       setNotes(prev => {
         const serverIds = new Set(loaded.map(n => n.id));
         const merged = loaded.map(serverNote => {
-          const local = noteDraftsRef.current[serverNote.id] || prev.find(n => n.id === serverNote.id);
+          const prevNote = prev.find(n => n.id === serverNote.id);
+          const local = noteDraftsRef.current[serverNote.id] || prevNote;
           if (local && local.updatedAt > serverNote.updatedAt) {
             const localEmpty = !local.code?.html && !local.code?.css && !local.code?.js;
             const serverHasCode = !!(serverNote.code?.html || serverNote.code?.css || serverNote.code?.js);
@@ -311,6 +332,9 @@ export default function App() {
           }
           if (noteDraftsRef.current[serverNote.id] && noteDraftsRef.current[serverNote.id].updatedAt <= serverNote.updatedAt) {
             delete noteDraftsRef.current[serverNote.id];
+          }
+          if (!serverNote.code && prevNote?.code && pendingStorageLoads.some(item => item.id === serverNote.id)) {
+            return { ...serverNote, code: prevNote.code };
           }
           return serverNote;
         });
@@ -348,6 +372,20 @@ export default function App() {
           return b.updatedAt - a.updatedAt;
         });
       });
+      for (const item of pendingStorageLoads) {
+        if (storageCodeFetchRef.current[item.id] === item.versionKey) continue;
+        storageCodeFetchRef.current[item.id] = item.versionKey;
+        void downloadNoteCodeFromStorage(item.path, item.url)
+          .then(loadedCode => {
+            if (!loadedCode) return;
+            setNotes(prev => prev.map(n => (n.id === item.id && !n.code ? { ...n, code: loadedCode } : n)));
+            setTrash(prev => prev.map(n => (n.id === item.id && !n.code ? { ...n, code: loadedCode } : n)));
+          })
+          .catch(error => {
+            delete storageCodeFetchRef.current[item.id];
+            handleFirestoreError(error, OperationType.GET, `notes/${item.id}/code.json`);
+          });
+      }
       setIsLoading(false);
     }, err => { handleFirestoreError(err, OperationType.LIST, 'notes'); setIsLoading(false); });
     return () => unsub();
@@ -488,6 +526,7 @@ export default function App() {
     }
     await flushPendingSaves();
     noteDraftsRef.current = {};
+    storageCodeFetchRef.current = {};
     setActiveNoteId(null);
     await logout();
   };
@@ -557,9 +596,28 @@ export default function App() {
     };
     if (note.categoryId) noteData.categoryId = note.categoryId;
     if (note.shareId) noteData.shareId = note.shareId;
-    if (note.code) noteData.code = JSON.stringify(note.code);
-    if (note.coverImage) noteData.coverImage = note.coverImage;
+    if (note.coverImage) {
+      if (note.coverImage.startsWith('data:') && utf8ByteLength(note.coverImage) > 150_000) {
+        try {
+          noteData.coverImage = await persistCoverImage(note.id, note.coverImage);
+        } catch {
+          noteData.coverImage = note.coverImage;
+        }
+      } else {
+        noteData.coverImage = note.coverImage;
+      }
+    }
     if (note.history && note.history.length > 0) noteData.history = JSON.stringify(note.history);
+    if (note.code) {
+      const serializedCode = JSON.stringify(note.code);
+      if (utf8ByteLength(serializedCode) > CODE_FIRESTORE_BYTE_LIMIT) {
+        const stored = await uploadNoteCodeToStorage(uid, note.id, note.code);
+        noteData.codeStoragePath = stored.path;
+        noteData.codeStorageUrl = stored.url;
+      } else {
+        noteData.code = serializedCode;
+      }
+    }
     await setDoc(doc(db, 'notes', note.id), noteData);
   };
 
@@ -645,7 +703,7 @@ export default function App() {
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 2000);
     } catch (error) {
-      addToast('Could not save the note.', 'error');
+      addToast(getSaveNoteErrorMessage(error), 'error');
       handleFirestoreError(error, OperationType.WRITE, `notes/${note.id}`);
     } finally {
       setIsSaving(false);
@@ -658,7 +716,7 @@ export default function App() {
     saveTimeoutRef.current[note.id] = setTimeout(() => {
       delete saveTimeoutRef.current[note.id];
       enqueueSave(note).catch(error => {
-        addToast('Could not save the note.', 'error');
+        addToast(getSaveNoteErrorMessage(error), 'error');
         handleFirestoreError(error, OperationType.WRITE, `notes/${note.id}`);
       });
     }, 500);
@@ -678,7 +736,7 @@ export default function App() {
     setActiveNoteId(n.id);
     if (!isGuest && auth.currentUser) {
       handleSave(n).catch(error => {
-        addToast('Could not save the note.', 'error');
+        addToast(getSaveNoteErrorMessage(error), 'error');
         handleFirestoreError(error, OperationType.WRITE, `notes/${n.id}`);
       });
     }
