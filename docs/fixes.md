@@ -1,3 +1,4 @@
 # Fixes
 
 - **Autoplay video/audio on login in NexNote:** Thumbnails (`Sidebar`, Top 5, `ProjectPickerModal`) and code previews (`App.tsx`, `CommunityView`, `UserProfilePage`) rendered raw `srcDoc` iframes immediately with sound; fixed by defaulting previews to `stopped` with silent thumbnail guard and adding `Play`/`Pause`/`Stop` controls.
+- **White Live Preview box on Play/Stop or re-login:** `App.tsx` imperatively wrote `iframe.srcdoc` in a `useEffect` ~12ms after React already set `srcDoc` on remount (aborting Chromium's `about:srcdoc` parse), `buildPreviewSrcDoc` double-wrapped full `<!DOCTYPE html>` docs inside `<body>`, and `SILENT_THUMBNAIL_GUARD_SCRIPT` stubbed `AudioContext` without Web Audio methods (crashing games like Pyramid Runner); fixed by removing the duplicate `srcdoc` effect, computing `previewDoc` synchronously via `useMemo`, preserving full HTML documents, and wrapping real suspended `AudioContext`/`Audio` with a Proxy fallback.

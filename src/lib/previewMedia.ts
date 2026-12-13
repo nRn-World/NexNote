@@ -3,6 +3,8 @@
  * Prevents unwanted audio/video autoplay on login and enables Play/Pause/Stop.
  */
 
+import { buildPreviewSrcDoc } from './utils';
+
 export type PreviewPlaybackState = 'stopped' | 'playing' | 'paused';
 
 export const PREVIEW_MEDIA_CONTROLLER_SCRIPT = `<style data-nexnote-media-style="1">
@@ -86,22 +88,56 @@ export const SILENT_THUMBNAIL_GUARD_SCRIPT = `<script data-nexnote-silent="1">
       return Promise.resolve();
     };
   }
-  var NoopCtx = function() {
-    return {
-      state: 'suspended',
-      destination: {},
-      suspend: function() { return Promise.resolve(); },
-      resume: function() { return Promise.resolve(); },
-      close: function() { return Promise.resolve(); },
-      createGain: function() { return { gain: { value: 0 }, connect: function(){} }; },
-      createOscillator: function() { return { connect: function(){}, start: function(){}, stop: function(){} }; }
+  function makeNoopProxy() {
+    var fn = function() { return makeNoopProxy(); };
+    if (typeof Proxy === 'undefined') return fn;
+    return new Proxy(fn, {
+      get: function(_t, prop) {
+        if (prop === 'then') return undefined;
+        if (prop === 'state') return 'suspended';
+        if (prop === 'currentTime' || prop === 'sampleRate' || prop === 'value') return 0;
+        if (prop === 'suspend' || prop === 'resume' || prop === 'close') return function() { return Promise.resolve(); };
+        return makeNoopProxy();
+      },
+      set: function() { return true; }
+    });
+  }
+  var OrigAC = window.AudioContext || window.webkitAudioContext;
+  if (OrigAC) {
+    var SilentAC = function() {
+      try {
+        var ctx = new (Function.prototype.bind.apply(OrigAC, [null].concat(Array.prototype.slice.call(arguments))))();
+        try { ctx.suspend(); } catch (e) {}
+        try {
+          Object.defineProperty(ctx, 'resume', { configurable: true, value: function() { return Promise.resolve(); } });
+        } catch (e) {
+          try { ctx.resume = function() { return Promise.resolve(); }; } catch (e2) {}
+        }
+        return ctx;
+      } catch (e) {
+        return makeNoopProxy();
+      }
     };
-  };
-  if (window.AudioContext) window.AudioContext = NoopCtx;
-  if (window.webkitAudioContext) window.webkitAudioContext = NoopCtx;
-  window.Audio = function() {
-    return { play: function() { return Promise.resolve(); }, pause: function() {}, muted: true };
-  };
+    SilentAC.prototype = OrigAC.prototype;
+    if (window.AudioContext) window.AudioContext = SilentAC;
+    if (window.webkitAudioContext) window.webkitAudioContext = SilentAC;
+  }
+  var OrigAudio = window.Audio;
+  if (OrigAudio) {
+    var SilentAudio = function() {
+      try {
+        var el = new (Function.prototype.bind.apply(OrigAudio, [null].concat(Array.prototype.slice.call(arguments))))();
+        el.muted = true;
+        el.autoplay = false;
+        try { el.pause(); } catch (e) {}
+        return el;
+      } catch (e) {
+        return { play: function() { return Promise.resolve(); }, pause: function() {}, muted: true };
+      }
+    };
+    SilentAudio.prototype = OrigAudio.prototype;
+    window.Audio = SilentAudio;
+  }
   function silenceMedia(root) {
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll('video, audio').forEach(function(el) {
@@ -132,8 +168,9 @@ export const SILENT_THUMBNAIL_GUARD_SCRIPT = `<script data-nexnote-silent="1">
 
 export function injectPreviewHelper(docHtml: string, helper: string): string {
   if (!docHtml) return '';
+  const stopIdx = docHtml.search(/<(body|script)(\s[^>]*)?>/i);
   const headMatch = /<head(\s[^>]*)?>/i.exec(docHtml);
-  if (headMatch) {
+  if (headMatch && (stopIdx === -1 || headMatch.index < stopIdx)) {
     const idx = headMatch.index + headMatch[0].length;
     return docHtml.slice(0, idx) + helper + docHtml.slice(idx);
   }
@@ -146,8 +183,5 @@ export function injectPreviewHelper(docHtml: string, helper: string): string {
 }
 
 export function buildSilentThumbnailDoc(html = '', css = '', js = ''): string {
-  const raw = (html.includes('<html') || html.includes('<!DOCTYPE')) && !css && !js
-    ? html
-    : `<!DOCTYPE html><html><head><base target="_self"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;}${css || ''}</style></head><body>${html || ''}<script>${js || ''}<\/script></body></html>`;
-  return injectPreviewHelper(raw, SILENT_THUMBNAIL_GUARD_SCRIPT);
+  return injectPreviewHelper(buildPreviewSrcDoc(html, css, js, false), SILENT_THUMBNAIL_GUARD_SCRIPT);
 }

@@ -113,9 +113,11 @@ export default function App() {
   const [isContentCopied, setIsContentCopied] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [activeCodeTab, setActiveCodeTab] = useState<'html' | 'css' | 'js' | 'preview'>('html');
-  const [previewDoc, setPreviewDoc] = useState('');
-  const [previewStatus, setPreviewStatus] = useState<PreviewPlaybackState>('stopped');
-  const [previewRunNonce, setPreviewRunNonce] = useState(0);
+  const [previewPlayback, setPreviewPlayback] = useState<{
+    noteId: string | null;
+    status: PreviewPlaybackState;
+    runNonce: number;
+  }>({ noteId: null, status: 'stopped', runNonce: 0 });
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [newTag, setNewTag] = useState('');
   const [showHistory, setShowHistory] = useState(false);
@@ -188,30 +190,26 @@ export default function App() {
   const wordCount = plainText.split(/\s+/).filter(Boolean).length;
   const readingTime = Math.max(1, Math.ceil(wordCount / 200));
 
-  useEffect(() => {
+  const previewStatus: PreviewPlaybackState =
+    previewPlayback.noteId === activeNoteId ? previewPlayback.status : 'stopped';
+  const previewRunNonce =
+    previewPlayback.noteId === activeNoteId ? previewPlayback.runNonce : 0;
+  const isPreviewStopped = previewStatus === 'stopped';
+
+  const previewDoc = React.useMemo(() => {
     const note = (activeNoteId && noteDraftsRef.current[activeNoteId]) || activeNote;
     if (note?.code && hasPreviewCode(note.code)) {
-      setPreviewDoc(buildPreviewSrcDoc(note.code.html || '', note.code.css || '', note.code.js || '', true));
-    } else {
-      setPreviewDoc('');
+      return buildPreviewSrcDoc(note.code.html || '', note.code.css || '', note.code.js || '', true);
     }
+    return '';
   }, [activeNoteId, activeNote?.code?.html, activeNote?.code?.css, activeNote?.code?.js]);
-
-  useEffect(() => {
-    setPreviewStatus('stopped');
-  }, [activeNoteId]);
 
   const effectivePreviewDoc = React.useMemo(() => {
     if (!previewDoc) return '';
-    return previewStatus === 'stopped'
+    return isPreviewStopped
       ? injectPreviewHelper(previewDoc, SILENT_THUMBNAIL_GUARD_SCRIPT)
       : injectPreviewHelper(previewDoc, PREVIEW_MEDIA_CONTROLLER_SCRIPT);
-  }, [previewDoc, previewStatus]);
-
-  useEffect(() => {
-    const iframe = iframeRef.current;
-    if (iframe) iframe.srcdoc = effectivePreviewDoc || '';
-  }, [effectivePreviewDoc, activeNoteId]);
+  }, [previewDoc, isPreviewStopped]);
 
   const handlePreviewPlay = () => {
     if (previewStatus === 'paused') {
@@ -219,11 +217,14 @@ export default function App() {
         { type: 'nexnote-preview-control', action: 'play' },
         '*'
       );
-      setPreviewStatus('playing');
+      setPreviewPlayback(prev => ({ ...prev, noteId: activeNoteId, status: 'playing' }));
       return;
     }
-    setPreviewRunNonce(n => n + 1);
-    setPreviewStatus('playing');
+    setPreviewPlayback(prev => ({
+      noteId: activeNoteId,
+      status: 'playing',
+      runNonce: (prev.noteId === activeNoteId ? prev.runNonce : 0) + 1,
+    }));
   };
 
   const handlePreviewPause = () => {
@@ -232,7 +233,7 @@ export default function App() {
       { type: 'nexnote-preview-control', action: 'pause' },
       '*'
     );
-    setPreviewStatus('paused');
+    setPreviewPlayback(prev => ({ ...prev, noteId: activeNoteId, status: 'paused' }));
   };
 
   const handlePreviewStop = () => {
@@ -240,7 +241,7 @@ export default function App() {
       { type: 'nexnote-preview-control', action: 'stop' },
       '*'
     );
-    setPreviewStatus('stopped');
+    setPreviewPlayback(prev => ({ ...prev, noteId: activeNoteId, status: 'stopped' }));
   };
 
   useEffect(() => {
@@ -486,6 +487,8 @@ export default function App() {
       return;
     }
     await flushPendingSaves();
+    noteDraftsRef.current = {};
+    setActiveNoteId(null);
     await logout();
   };
 
@@ -1655,15 +1658,17 @@ export default function App() {
                         />
                       </div>
                       <div className="h-[350px] bg-white relative">
-                        <iframe
-                          key={`${activeNoteId || 'preview'}-${previewStatus === 'stopped' ? 'static' : `run-${previewRunNonce}`}`}
-                          ref={iframeRef}
-                          title="Preview"
-                          srcDoc={effectivePreviewDoc}
-                          onLoad={scheduleAutoCover}
-                          className={cn('w-full h-full border-none', previewStatus === 'stopped' && 'pointer-events-none')}
-                          sandbox={PREVIEW_SANDBOX}
-                        />
+                        {effectivePreviewDoc && (
+                          <iframe
+                            key={`${activeNoteId || 'preview'}-${isPreviewStopped ? 'static' : `run-${previewRunNonce}`}`}
+                            ref={iframeRef}
+                            title="Preview"
+                            srcDoc={effectivePreviewDoc}
+                            onLoad={scheduleAutoCover}
+                            className={cn('w-full h-full border-none', isPreviewStopped && 'pointer-events-none')}
+                            sandbox={PREVIEW_SANDBOX}
+                          />
+                        )}
                       </div>
                     </div>
 

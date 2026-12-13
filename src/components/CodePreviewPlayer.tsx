@@ -107,12 +107,14 @@ export default function CodePreviewPlayer({
     setStatus('stopped');
   }, [resetKey, srcDoc]);
 
+  const isStopped = status === 'stopped';
+
   const effectiveDoc = useMemo(() => {
     if (!srcDoc) return '';
-    return status === 'stopped'
+    return isStopped
       ? injectPreviewHelper(srcDoc, SILENT_THUMBNAIL_GUARD_SCRIPT)
       : injectPreviewHelper(srcDoc, PREVIEW_MEDIA_CONTROLLER_SCRIPT);
-  }, [srcDoc, status]);
+  }, [srcDoc, isStopped]);
 
   const handlePlay = () => {
     if (status === 'paused') {
@@ -146,17 +148,19 @@ export default function CodePreviewPlayer({
 
   return (
     <div className={cn('relative w-full h-full bg-[#0a0a0f] overflow-hidden', className)}>
-      <iframe
-        key={`${status === 'stopped' ? 'static' : `run-${runNonce}`}`}
-        ref={iframeRef}
-        title={title}
-        srcDoc={effectiveDoc}
-        sandbox={PREVIEW_SANDBOX}
-        className={cn(
-          'w-full h-full border-none block',
-          status === 'stopped' && 'pointer-events-none'
-        )}
-      />
+      {effectiveDoc && (
+        <iframe
+          key={`${isStopped ? 'static' : `run-${runNonce}`}`}
+          ref={iframeRef}
+          title={title}
+          srcDoc={effectiveDoc}
+          sandbox={PREVIEW_SANDBOX}
+          className={cn(
+            'w-full h-full border-none block',
+            isStopped && 'pointer-events-none'
+          )}
+        />
+      )}
       <div className="absolute bottom-2 right-2 z-20 flex items-center gap-1.5 px-1.5 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-white/10 shadow-lg">
         <PlaybackControls
           status={status}
