@@ -1,8 +1,5 @@
 import React from 'react';
-import { format } from 'date-fns';
-import { enUS } from 'date-fns/locale';
-import { ArrowUpRight, Clock, Code, History, Plus, Settings, Sparkles, Trophy } from 'lucide-react';
-import { Note } from '../types';
+import { ArrowUpRight, History, Plus, Settings, Sparkles, Trophy } from 'lucide-react';
 import { cn, PREVIEW_SANDBOX } from '../lib/utils';
 import { buildSilentThumbnailDoc, injectPreviewHelper, SILENT_THUMBNAIL_GUARD_SCRIPT } from '../lib/previewMedia';
 
@@ -12,24 +9,6 @@ export interface TopDesignSlot {
   title: string;
   image?: string;
   code?: string | { html?: string; css?: string; js?: string };
-}
-
-function stripAndDecodePreview(html: string): string {
-  const plain = html
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!plain) return '';
-  if (plain.startsWith('<svg') || plain.startsWith('<!DOCTYPE') || plain.startsWith('<html')) {
-    return 'Interactive HTML / SVG code snippet';
-  }
-  return plain;
 }
 
 function buildTopDesignDoc(code: TopDesignSlot['code']): string {
@@ -42,99 +21,6 @@ function buildTopDesignDoc(code: TopDesignSlot['code']): string {
     return injectPreviewHelper(raw, SILENT_THUMBNAIL_GUARD_SCRIPT);
   }
   return buildSilentThumbnailDoc(code.html || '', code.css || '', code.js || '');
-}
-
-interface RecentNotesSectionProps {
-  notes: Note[];
-  onSelectNote: (id: string) => void;
-  onCreateNote: () => void;
-}
-
-export function RecentNotesSection({ notes, onSelectNote, onCreateNote }: RecentNotesSectionProps) {
-  return (
-    <section className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-black uppercase tracking-[0.2em] text-zinc-400 flex items-center gap-2">
-          <Clock size={14} className="text-cyan-400" /> Recent Notes
-        </h2>
-        <span className="text-[11px] font-semibold text-zinc-500">
-          {notes.length} {notes.length === 1 ? 'note' : 'notes'} total
-        </span>
-      </div>
-
-      {notes.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-white/10 bg-white/[0.02] p-10 text-center space-y-3">
-          <p className="text-sm font-semibold text-zinc-300">No notes yet</p>
-          <p className="text-xs text-zinc-500">Create your first note or code snippet to see it here.</p>
-          <button
-            onClick={onCreateNote}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold hover:bg-cyan-500/25 transition-all"
-          >
-            <Plus size={14} /> Create note
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {notes.slice(0, 6).map(note => {
-            const hasCode = !!(note.code?.html || note.code?.css || note.code?.js);
-            const excerpt = stripAndDecodePreview(note.content || '');
-            const thumbImg = note.coverImage || note.attachments?.find(a => a.type.startsWith('image/'))?.data;
-            return (
-              <button
-                key={note.id}
-                type="button"
-                onClick={() => onSelectNote(note.id)}
-                className="group text-left rounded-2xl border border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.05] hover:border-cyan-400/30 p-4 transition-all duration-200 hover:-translate-y-0.5 shadow-lg shadow-black/20 flex gap-3.5 items-start"
-              >
-                {(thumbImg || hasCode) && (
-                  <div className="w-16 h-16 shrink-0 rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-inner">
-                    {thumbImg ? (
-                      <img src={thumbImg} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                    ) : (
-                      <iframe
-                        title=""
-                        srcDoc={buildSilentThumbnailDoc(note.code?.html || '', note.code?.css || '', note.code?.js || '')}
-                        sandbox={PREVIEW_SANDBOX}
-                        className="w-full h-full border-none pointer-events-none scale-[0.25] origin-top-left"
-                        style={{ width: '400%', height: '400%' }}
-                        tabIndex={-1}
-                      />
-                    )}
-                  </div>
-                )}
-
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-white truncate group-hover:text-cyan-300 transition-colors">
-                      {note.title || 'Untitled note'}
-                    </h3>
-                    <span className="text-[10px] font-semibold text-zinc-500 shrink-0">
-                      {format(note.updatedAt, 'MMM d', { locale: enUS })}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">
-                    {excerpt || (hasCode ? 'Interactive code project' : 'Empty note...')}
-                  </p>
-                  <div className="flex items-center gap-1.5 pt-1 flex-wrap">
-                    {hasCode && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-[10px] font-bold">
-                        <Code size={10} /> Code
-                      </span>
-                    )}
-                    {(note.tags || []).slice(0, 2).map(tag => (
-                      <span key={tag} className="px-2 py-0.5 rounded-md bg-white/[0.05] text-zinc-300 border border-white/[0.08] text-[10px] font-semibold">
-                        #{tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
 }
 
 interface HomeRightWidgetsProps {

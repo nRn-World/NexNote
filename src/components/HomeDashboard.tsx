@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { Category, Note } from '../types';
 import { cn } from '../lib/utils';
-import { HomeRightWidgets, RecentNotesSection, TopDesignSlot } from './HomeWidgets';
+import { HomeRightWidgets, TopDesignSlot } from './HomeWidgets';
+import RecentNotesGrid from './RecentNotesGrid';
 
 interface CommunityPreviewPost {
   photoURL?: string;
@@ -32,6 +33,12 @@ interface HomeDashboardProps {
   onOpenCommunity: (tab: 'trending' | 'challenges') => void;
   onOpenBackup: () => void;
   onSelectNote: (id: string) => void;
+  onReorderNotes: (reordered: Note[]) => void;
+  onRenameNote: (id: string, title: string) => void;
+  onDuplicateNote: (id: string) => void;
+  onDeleteNote: (id: string) => void;
+  onMoveNote: (id: string, categoryId: string | undefined) => void;
+  onTogglePinNote: (id: string) => void;
   onCreateInspiredNote: (label: string) => void;
   onNavigateToProject: (project: TopDesignSlot) => void;
   onEditTopDesignSlot: (index: number) => void;
@@ -73,6 +80,12 @@ export default function HomeDashboard({
   onOpenCommunity,
   onOpenBackup,
   onSelectNote,
+  onReorderNotes,
+  onRenameNote,
+  onDuplicateNote,
+  onDeleteNote,
+  onMoveNote,
+  onTogglePinNote,
   onCreateInspiredNote,
   onNavigateToProject,
   onEditTopDesignSlot,
@@ -223,7 +236,18 @@ export default function HomeDashboard({
         {/* MAIN BENTO: RECENT NOTES (LEFT) + WIDGETS (RIGHT) */}
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <div className="xl:col-span-8">
-            <RecentNotesSection notes={notes} onSelectNote={onSelectNote} onCreateNote={onCreateNote} />
+            <RecentNotesGrid
+              notes={notes}
+              categories={categories}
+              onSelectNote={onSelectNote}
+              onCreateNote={onCreateNote}
+              onReorderNotes={onReorderNotes}
+              onRenameNote={onRenameNote}
+              onDuplicateNote={onDuplicateNote}
+              onDeleteNote={onDeleteNote}
+              onMoveNote={onMoveNote}
+              onTogglePinNote={onTogglePinNote}
+            />
           </div>
           <div className="xl:col-span-4">
             <HomeRightWidgets

@@ -415,6 +415,9 @@ export default function App() {
         return activeNotes.sort((a, b) => {
           if (a.isPinned && !b.isPinned) return -1;
           if (!a.isPinned && b.isPinned) return 1;
+          const orderA = a.order ?? Number.MAX_SAFE_INTEGER;
+          const orderB = b.order ?? Number.MAX_SAFE_INTEGER;
+          if (orderA !== orderB) return orderA - orderB;
           return b.updatedAt - a.updatedAt;
         });
       });
@@ -777,10 +780,11 @@ export default function App() {
   const createNote = () => {
     if (!user) return;
     const uid = auth.currentUser?.uid || user.uid;
+    const minOrder = notes.reduce((min, item) => Math.min(min, item.order ?? 0), 0);
     const n: Note = {
       id: uuidv4(), uid, title: '', content: '', attachments: [],
       categoryId: activeCategoryId || undefined,
-      order: notes.length,
+      order: minOrder - 1,
       createdAt: Date.now(), updatedAt: Date.now(),
     };
     noteDraftsRef.current[n.id] = n;
@@ -912,12 +916,18 @@ export default function App() {
   };
 
   const handleReorderNotes = (reordered: Note[]) => {
-    setNotes(prev => {
-      const ids = new Set(reordered.map(n => n.id));
-      const rest = prev.filter(n => !ids.has(n.id));
-      return [...reordered, ...rest];
-    });
-    reordered.forEach(n => handleSave(n));
+    const prevOrders = new Map(notesRef.current.map(n => [n.id, n.order]));
+    const ids = new Set(reordered.map(n => n.id));
+    const rest = notesRef.current
+      .filter(n => !ids.has(n.id))
+      .map((n, idx) => ({ ...n, order: reordered.length + idx }));
+    const nextAll = [...reordered, ...rest];
+    const changed = nextAll.filter(n => prevOrders.get(n.id) !== n.order);
+    changed.forEach(n => { noteDraftsRef.current[n.id] = n; });
+    setNotes(nextAll);
+    if (!isGuest && auth.currentUser) {
+      changed.forEach(n => { void handleSave(n).catch(() => undefined); });
+    }
   };
 
   const deleteNote = (id: string) => {
@@ -1353,6 +1363,15 @@ export default function App() {
   }, [notes]);
 
   const togglePin = () => { if (!activeNote) return; updateActiveNote({ isPinned: !activeNote.isPinned }); };
+
+  const togglePinById = (noteId: string) => {
+    const target = noteDraftsRef.current[noteId] || notesRef.current.find(n => n.id === noteId);
+    if (!target) return;
+    const updated = { ...target, isPinned: !target.isPinned, updatedAt: Date.now() };
+    noteDraftsRef.current[noteId] = updated;
+    setNotes(prev => prev.map(n => (n.id === noteId ? updated : n)));
+    if (!isGuest && auth.currentUser) void handleSave(updated).catch(() => undefined);
+  };
 
   const toggleLock = () => {
     if (!activeNote) return;
@@ -1886,6 +1905,12 @@ export default function App() {
             onOpenCommunity={(tab) => { setCommunityTab(tab); setShowCommunity(true); }}
             onOpenBackup={() => setShowBackup(true)}
             onSelectNote={setActiveNoteId}
+            onReorderNotes={handleReorderNotes}
+            onRenameNote={onRenameNote}
+            onDuplicateNote={(id) => { const n = notes.find(x => x.id === id); if (n) duplicateNote(n); }}
+            onDeleteNote={deleteNote}
+            onMoveNote={onMoveNote}
+            onTogglePinNote={togglePinById}
             onCreateInspiredNote={createInspiredNote}
             onNavigateToProject={handleNavigateToProject}
             onEditTopDesignSlot={(i) => { setActiveSlot(i); setShowProjectPicker(true); }}
