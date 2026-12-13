@@ -1652,7 +1652,7 @@ export default function App() {
       />
 
       <div className={cn(
-        'flex-1 flex flex-col h-full bg-transparent relative transition-all duration-500 ease-in-out w-full',
+        'flex-1 min-h-0 flex flex-col h-full bg-transparent relative transition-all duration-500 ease-in-out w-full',
         !activeNoteId ? 'translate-x-full md:translate-x-0 hidden md:flex' : 'translate-x-0 flex'
       )}>
         {activeNote ? (
@@ -1874,17 +1874,17 @@ export default function App() {
         ) : (
           <div
             onMouseMove={handleMouseMove}
-            className="flex-1 flex flex-col items-center justify-start py-12 px-8 hidden md:flex text-center bg-[#090A0F] relative overflow-hidden no-scrollbar"
+            className="flex-1 min-h-0 flex flex-col items-center justify-start py-12 px-8 hidden md:flex text-center bg-[#090A0F] relative overflow-y-auto overflow-x-hidden"
           >
 
              {/* Animated Background Orbs */}
-             <div className="absolute inset-0 -z-10 overflow-hidden">
+             <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
                <div className="absolute top-[-10%] left-[-10%] w-[600px] h-[600px] bg-cyan-500/10 rounded-full blur-[120px] animate-fluid-1" />
                <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] bg-purple-500/10 rounded-full blur-[100px] animate-fluid-2" />
                <div className="absolute top-[30%] left-[50%] w-[300px] h-[300px] bg-indigo-500/10 rounded-full blur-[80px] animate-float" />
              </div>
 
-             <div className="relative z-10 w-full max-w-6xl flex flex-col items-center">
+             <div className="relative z-10 w-full max-w-6xl shrink-0 pb-12 flex flex-col items-center">
                 
                 {/* 1. Global Challenge Widget (Top Spotlight) */}
                 <button 
